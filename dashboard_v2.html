@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Anomaly Detection Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+        }
+        .glass { 
+            background: rgba(255, 255, 255, 0.1); 
+            backdrop-filter: blur(10px); 
+            border: 1px solid rgba(255, 255, 255, 0.2); 
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .risk-high { background-color: #ffeaea; border-left: 4px solid #dc2626; color: #7f1d1d; }
+        .risk-moderate { background-color: #fff8e8; border-left: 4px solid #f59e0b; color: #854d0e; }
+        .risk-low { background-color: #edf4ff; border-left: 4px solid #3b82f6; color: #1e3a8a; }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; margin: 0.25rem; }
+        .badge-high { background-color: #dc2626; color: white; }
+        .badge-moderate { background-color: #f59e0b; color: white; }
+        .badge-low { background-color: #3b82f6; color: white; }
+        #anomalyTableBody td, #anomalyTableBody strong { color: #1f2937 !important; }
+        .detail-box {
+            padding: 0.5rem;
+            border-radius: 0.375rem;
+            background-color: rgba(255, 255, 255, 0.6);
+            margin-bottom: 0.5rem;
+        }
+        .modal {
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+        
+        /* Toggle Switch Styles */
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 1rem;
+            padding: 1rem;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+            margin-bottom: 1rem;
+        }
+        .toggle-switch {
+            position: relative;
+            width: 80px;
+            height: 40px;
+            background: #4ade80;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: background 0.3s;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
+        }
+        .toggle-switch.batch-mode {
+            background: #60a5fa;
+        }
+        .toggle-slider {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            width: 32px;
+            height: 32px;
+            background: white;
+            border-radius: 50%;
+            transition: transform 0.3s;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        .toggle-switch.batch-mode .toggle-slider {
+            transform: translateX(40px);
+        }
+        .toggle-label {
+            font-weight: 600;
+            font-size: 1.1rem;
+            color: white;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            min-width: 80px;
+            text-align: center;
+        }
+        .toggle-label.active {
+            font-size: 1.3rem;
+            text-shadow: 0 0 10px rgba(255,255,255,0.8);
+        }
+        .mode-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-left: 8px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        /* Updated Dropdown Styles */
+        select {
+            background-color: #4b5563; /* Dark gray background */
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 0.375rem;
+            padding: 0.5rem;
+        }
+        select option {
+            background-color: #1f2937; /* Darker background for options */
+            color: white;
+        }
+        select:hover, select:focus {
+            background-color: #374151; /* Slightly lighter on hover/focus */
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body class="text-gray-100">
+    <div class="container mx-auto p-4 md:p-6 lg:p-8">
+        <header class="text-center mb-6">
+            <h1 class="text-4xl md:text-5xl font-bold text-white drop-shadow-lg">🛡️ Advanced Anomaly Detection</h1>
+            
+            <!-- MODE TOGGLE SWITCH -->
+            <div class="toggle-container mt-4">
+                <span id="liveLabel" class="toggle-label active">
+                    🔴 LIVE
+                    <span class="mode-indicator" style="background: #4ade80;"></span>
+                </span>
+                <div id="modeToggle" class="toggle-switch" onclick="toggleMode()">
+                    <div class="toggle-slider"></div>
+                </div>
+                <span id="batchLabel" class="toggle-label">
+                    🔵 BATCH
+                    <span class="mode-indicator" style="background: #60a5fa; opacity: 0.3;"></span>
+                </span>
+            </div>
+            
+            <p id="statusMessage" class="text-xl text-green-300 mt-2">● LIVE MONITORING</p>
+            <p class="text-sm text-white opacity-75 mt-1">8 Detection Methods Active</p>
+        </header>
+
+        <!-- Statistics Cards -->
+        <section class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="glass rounded-lg p-4 text-center">
+                <div class="text-3xl font-bold text-white" id="totalAnomalies">0</div>
+                <div class="text-sm text-gray-200">Total Anomalies</div>
+            </div>
+            <div class="glass rounded-lg p-4 text-center">
+                <div class="text-3xl font-bold text-red-400" id="highRisk">0</div>
+                <div class="text-sm text-gray-200">High Risk</div>
+            </div>
+            <div class="glass rounded-lg p-4 text-center">
+                <div class="text-3xl font-bold text-yellow-400" id="moderateRisk">0</div>
+                <div class="text-sm text-gray-200">Moderate Risk</div>
+            </div>
+            <div class="glass rounded-lg p-4 text-center">
+                <div class="text-3xl font-bold text-blue-400" id="lowRisk">0</div>
+                <div class="text-sm text-gray-200">Low Risk</div>
+            </div>
+        </section>
+
+        <!-- Filters -->
+        <section class="glass rounded-lg p-4 mb-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 items-end">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Risk Level</label>
+                    <select id="riskFilter" class="w-full p-2 rounded bg-white bg-opacity-20 text-white border border-white border-opacity-30">
+                        <option value="">All</option>
+                        <option value="High">High</option>
+                        <option value="Moderate">Moderate</option>
+                        <option value="Low">Low</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Anomaly Type</label>
+                    <select id="anomalyTypeFilter" class="w-full p-2 rounded bg-white bg-opacity-20 text-white border border-white border-opacity-30">
+                        <option value="">All</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Merchant</label>
+                    <select id="merchantFilter" class="w-full p-2 rounded bg-white bg-opacity-20 text-white border border-white border-opacity-30">
+                        <option value="">All</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Country</label>
+                    <select id="countryFilter" class="w-full p-2 rounded bg-white bg-opacity-20 text-white border border-white border-opacity-30">
+                        <option value="">All</option>
+                    </select>
+                </div>
+                <button onclick="clearFilters()" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition">
+                    Clear Filters
+                </button>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div class="glass rounded-lg p-4 h-96">
+                <h3 class="text-lg font-semibold text-white mb-3 text-center">Anomalies by Type</h3>
+                <div class="h-full">
+                    <canvas id="anomalyTypeChart"></canvas>
+                </div>
+            </div>
+            <div class="glass rounded-lg p-4 h-96">
+                <h3 class="text-lg font-semibold text-white mb-3 text-center">Risk Level Distribution</h3>
+                <div class="h-full">
+                    <canvas id="riskLevelChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Anomaly Table -->
+        <section class="glass rounded-lg p-4">
+            <h3 class="text-xl font-semibold text-white mb-4">Recent Anomalies (Click row for details)</h3>
+            <div class="overflow-x-auto max-h-96 overflow-y-auto rounded-lg">
+                <table class="min-w-full">
+                    <thead class="bg-white bg-opacity-30 sticky top-0 z-10">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Time</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Merchant</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Amount</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Risk</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Anomalies Detected</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="anomalyTableBody" class="divide-y divide-white divide-opacity-10">
+                        <tr><td colspan="6" class="text-center py-4 text-gray-300">Waiting for anomalies...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <!-- Drill-Down Modal -->
+    <div id="anomalyModal" class="modal fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 z-50 opacity-0 invisible" onclick="hideAnomalyDetails(event)">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 text-gray-900" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-start mb-4 border-b pb-3">
+                <h2 id="modalTitle" class="text-2xl font-bold text-gray-800">Anomaly Details</h2>
+                <button onclick="hideAnomalyDetails()" class="text-gray-500 hover:text-gray-800 text-3xl leading-none">&times;</button>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Transaction Summary Panel -->
+                <div class="lg:col-span-1 border-r pr-6">
+                    <h3 class="text-lg font-semibold mb-3 border-b pb-2">Transaction Summary</h3>
+                    <div id="txnSummary" class="space-y-2 text-sm">
+                        <!-- Content populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Anomaly Details Panel -->
+                <div class="lg:col-span-2">
+                    <h3 class="text-lg font-semibold mb-3 border-b pb-2">Anomaly Breakdown</h3>
+                    <div id="anomalyBreakdown" class="space-y-4">
+                        <!-- Content populated by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-6 pt-4 border-t text-right">
+                <button onclick="hideAnomalyDetails()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg transition">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allAnomalies = [];
+        let anomalyTypeChart, riskLevelChart;
+        let currentMode = 'live'; // Track current mode
+
+        const statusMessage = document.getElementById('statusMessage');
+        const riskFilter = document.getElementById('riskFilter');
+        const anomalyTypeFilter = document.getElementById('anomalyTypeFilter');
+        const merchantFilter = document.getElementById('merchantFilter');
+        const countryFilter = document.getElementById('countryFilter');
+
+        // Toggle mode function
+        async function toggleMode() {
+            const newMode = currentMode === 'live' ? 'batch' : 'live';
+            
+            try {
+                const response = await fetch('http://127.0.0.1:5002/set_mode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode: newMode })
+                });
+                
+                if (response.ok) {
+                    currentMode = newMode;
+                    updateModeUI();
+                    console.log(`✅ Mode switched to: ${newMode.toUpperCase()}`);
+                    await fetchAnomalies(); // Refresh data with new mode
+                } else {
+                    console.error('❌ Failed to switch mode:', response.statusText);
+                    alert('Failed to switch mode. Check if db_v2.py is running on port 5002.');
+                }
+            } catch (error) {
+                console.error('❌ Error switching mode:', error);
+                alert('Error connecting to server. Check if db_v2.py is running on port 5002.');
+            }
+        }
+
+        function updateModeUI() {
+            const toggleSwitch = document.getElementById('modeToggle');
+            const liveLabel = document.getElementById('liveLabel');
+            const batchLabel = document.getElementById('batchLabel');
+            
+            if (currentMode === 'batch') {
+                toggleSwitch.classList.add('batch-mode');
+                liveLabel.classList.remove('active');
+                batchLabel.classList.add('active');
+                statusMessage.innerText = '● BATCH PROCESSING';
+                statusMessage.className = 'text-xl text-blue-300 mt-2';
+            } else {
+                toggleSwitch.classList.remove('batch-mode');
+                liveLabel.classList.add('active');
+                batchLabel.classList.remove('active');
+                statusMessage.innerText = '● LIVE MONITORING';
+                statusMessage.className = 'text-xl text-green-300 mt-2';
+            }
+        }
+
+        // Fetch current mode on load
+        async function fetchCurrentMode() {
+            try {
+                const response = await fetch('http://127.0.0.1:5002/get_mode');
+                if (response.ok) {
+                    const data = await response.json();
+                    currentMode = data.mode || 'live';
+                    updateModeUI();
+                    await fetchAnomalies(); // Initial data fetch with current mode
+                }
+            } catch (error) {
+                console.error('Error fetching mode:', error);
+            }
+        }
+
+        function createCharts() {
+            const typeCtx = document.getElementById('anomalyTypeChart').getContext('2d');
+            anomalyTypeChart = new Chart(typeCtx, {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Count',
+                        data: [],
+                        backgroundColor: 'rgba(99, 102, 241, 0.8)',
+                        borderColor: 'rgba(99, 102, 241, 1)',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: { color: 'white', precision: 0 },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        },
+                        y: {
+                            ticks: { color: 'white' },
+                            grid: { color: 'rgba(255,255,255,0.1)' }
+                        }
+                    }
+                }
+            });
+
+            const riskCtx = document.getElementById('riskLevelChart').getContext('2d');
+            riskLevelChart = new Chart(riskCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['High', 'Moderate', 'Low'],
+                    datasets: [{
+                        data: [0, 0, 0],
+                        backgroundColor: ['#dc2626', '#f59e0b', '#3b82f6'],
+                        borderWidth: 2,
+                        borderColor: 'white'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: 'white', padding: 15, font: { size: 12 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateCharts(data) {
+            const typeCounts = {};
+            const riskCounts = { High: 0, Moderate: 0, Low: 0 };
+
+            data.forEach(record => {
+                riskCounts[record.highest_risk_level] = (riskCounts[record.highest_risk_level] || 0) + 1;
+                record.anomalies.forEach(anomaly => {
+                    const type = anomaly.anomaly_type;
+                    typeCounts[type] = (typeCounts[type] || 0) + 1;
+                });
+            });
+
+            const sortedTypes = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]);
+            anomalyTypeChart.data.labels = sortedTypes.map(t => t[0]);
+            anomalyTypeChart.data.datasets[0].data = sortedTypes.map(t => t[1]);
+            anomalyTypeChart.update();
+
+            riskLevelChart.data.datasets[0].data = [
+                riskCounts.High || 0,
+                riskCounts.Moderate || 0,
+                riskCounts.Low || 0
+            ];
+            riskLevelChart.update();
+
+            document.getElementById('totalAnomalies').textContent = data.length;
+            document.getElementById('highRisk').textContent = riskCounts.High || 0;
+            document.getElementById('moderateRisk').textContent = riskCounts.Moderate || 0;
+            document.getElementById('lowRisk').textContent = riskCounts.Low || 0;
+        }
+
+        function populateFilters(anomalies) {
+            const anomalyTypes = new Set();
+            const merchants = new Set();
+            const countries = new Set();
+
+            anomalies.forEach(record => {
+                record.anomalies.forEach(a => anomalyTypes.add(a.anomaly_type));
+                merchants.add(record.transaction.connected_account_id);
+                countries.add(record.transaction.country);
+            });
+
+            populateSelect(anomalyTypeFilter, Array.from(anomalyTypes).sort());
+            populateSelect(merchantFilter, Array.from(merchants).sort());
+            populateSelect(countryFilter, Array.from(countries).sort());
+        }
+
+        function populateSelect(selectElement, options) {
+            const currentValue = selectElement.value;
+            selectElement.innerHTML = '<option value="">All</option>';
+            options.forEach(option => {
+                const opt = document.createElement('option');
+                opt.value = option;
+                opt.text = option;
+                selectElement.appendChild(opt);
+            });
+            selectElement.value = currentValue || '';
+        }
+
+        function applyFilters() {
+            const selectedRisk = riskFilter.value;
+            const selectedType = anomalyTypeFilter.value;
+            const selectedMerchant = merchantFilter.value;
+            const selectedCountry = countryFilter.value;
+
+            const filtered = allAnomalies.filter(record => {
+                const riskMatch = !selectedRisk || record.highest_risk_level === selectedRisk;
+                const typeMatch = !selectedType || record.anomalies.some(a => a.anomaly_type === selectedType);
+                const merchantMatch = !selectedMerchant || record.transaction.connected_account_id === selectedMerchant;
+                const countryMatch = !selectedCountry || record.transaction.country === selectedCountry;
+                return riskMatch && typeMatch && merchantMatch && countryMatch;
+            }).reverse();
+
+            const mappedData = filtered.map(record => allAnomalies.indexOf(record));
+            updateTable(filtered, mappedData);
+            updateCharts(filtered);
+        }
+
+        function updateTable(data, originalIndices) {
+            const tbody = document.getElementById('anomalyTableBody');
+            tbody.innerHTML = '';
+
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-gray-300">No anomalies match current filters</td></tr>';
+                return;
+            }
+
+            data.forEach((record, index) => {
+                const row = tbody.insertRow();
+                const riskClass = `risk-${record.highest_risk_level.toLowerCase()}`;
+                const originalIndex = originalIndices[index];
+
+                row.className = `${riskClass} hover:opacity-90 cursor-pointer transition duration-150 ease-in-out`;
+                row.onclick = () => showAnomalyDetails(originalIndex);
+                
+                const txn = record.transaction;
+                const time = record.timestamp.replace('T', ' ').slice(0, 19);
+
+                row.innerHTML = `
+                    <td class="px-4 py-3 text-sm">${time}</td>
+                    <td class="px-4 py-3 text-sm font-medium">${txn.connected_account_id}</td>
+                    <td class="px-4 py-3 text-sm">${txn.transaction_amount.toLocaleString()} ${txn.currency}</td>
+                    <td class="px-4 py-3">
+                        <span class="badge badge-${record.highest_risk_level.toLowerCase()}">${record.highest_risk_level}</span>
+                    </td>
+                    <td class="px-4 py-3 text-sm font-bold align-top">
+                        ${record.anomalies.map(a => `<div class="mb-1">${a.anomaly_type}</div>`).join('')}
+                    </td>
+                    <td class="px-4 py-3 text-xs align-top">
+                        ${record.anomalies.map(a => 
+                            `<div class="detail-box">
+                                <div><strong>Method:</strong> ${a.detection_method}</div>
+                                <div><strong>Reason:</strong> ${a.comment}</div>
+                                <div><strong>Confidence:</strong> ${(a.confidence * 100).toFixed(1)}%</div>
+                            </div>`
+                        ).join('')}
+                    </td>
+                `;
+            });
+        }
+
+        function clearFilters() {
+            riskFilter.value = '';
+            anomalyTypeFilter.value = '';
+            merchantFilter.value = '';
+            countryFilter.value = '';
+            applyFilters();
+        }
+
+        function showAnomalyDetails(recordIndex) {
+            const record = allAnomalies[recordIndex];
+            if (!record) return;
+
+            const modal = document.getElementById('anomalyModal');
+            const txn = record.transaction;
+            
+            document.getElementById('modalTitle').textContent = `Anomaly Details - Transaction: ${txn.transaction_id}`;
+            
+            const txnSummary = document.getElementById('txnSummary');
+            txnSummary.innerHTML = `
+                <p><strong>Risk Level:</strong> <span class="badge badge-${record.highest_risk_level.toLowerCase()}">${record.highest_risk_level}</span></p>
+                <p><strong>Timestamp:</strong> ${record.timestamp.replace('T', ' ').slice(0, 19)}</p>
+                <p><strong>Amount:</strong> ${txn.transaction_amount.toLocaleString()} ${txn.currency}</p>
+                <p><strong>Status:</strong> <span class="font-bold text-green-600">${txn.status || 'completed'}</span></p>
+                <p><strong>Merchant ID:</strong> ${txn.connected_account_id}</p>
+                <p><strong>Country:</strong> ${txn.country}</p>
+                <p><strong>Payment Method:</strong> ${txn.payment_method_type || txn.payment_method}</p>
+                <p><strong>Fraud Score:</strong> <span class="font-bold ${(txn.fraud_score || 0) >= 70 ? 'text-red-600' : 'text-green-600'}">${txn.fraud_score || 'N/A'}</span></p>
+                <p><strong>Fees:</strong> ${txn.fees ? txn.fees.toLocaleString() : 'N/A'} ${txn.fees ? `(${((txn.fees / txn.transaction_amount * 100) || 0).toFixed(2)}%)` : ''}</p>
+                <p><strong>Net Amount:</strong> ${txn.net_amount ? txn.net_amount.toLocaleString() : 'N/A'}</p>
+                <p><strong>Dispute:</strong> ${txn.dispute_status || 'None'}</p>
+            `;
+
+            const anomalyBreakdown = document.getElementById('anomalyBreakdown');
+            anomalyBreakdown.innerHTML = record.anomalies.map((a, i) => {
+                const metrics = a.metrics || {};
+                const metricsHtml = Object.keys(metrics).length > 0 
+                    ? `<ul class="list-disc list-inside space-y-0.5">
+                        ${Object.entries(metrics).map(([key, value]) => `
+                            <li><strong>${key.replace(/_/g, ' ')}:</strong> <code class="bg-gray-200 px-1 rounded text-xs">${typeof value === 'number' ? value.toLocaleString() : value}</code></li>
+                        `).join('')}
+                    </ul>`
+                    : '<p class="text-sm text-gray-500">No additional metrics</p>';
+
+                return `
+                <div class="p-4 rounded-lg border-2 ${a.risk_level === 'High' ? 'border-red-300 bg-red-50' : a.risk_level === 'Moderate' ? 'border-yellow-300 bg-yellow-50' : 'border-blue-300 bg-blue-50'}">
+                    <div class="flex justify-between items-start mb-2">
+                        <h4 class="text-xl font-bold ${a.risk_level === 'High' ? 'text-red-700' : a.risk_level === 'Moderate' ? 'text-yellow-700' : 'text-blue-700'}">${a.anomaly_type}</h4>
+                        <span class="badge badge-${a.risk_level.toLowerCase()}">${a.risk_level}</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                        <div>
+                            <p class="mb-2"><strong>Detection Method:</strong> ${a.detection_method}</p>
+                            <p class="mb-2"><strong>Confidence:</strong> <span class="font-bold text-lg">${(a.confidence * 100).toFixed(1)}%</span></p>
+                            <div class="mt-2 p-2 bg-white rounded">
+                                <p class="font-semibold mb-1">Why Flagged:</p>
+                                <p class="text-gray-700">${a.comment}</p>
+                            </div>
+                        </div>
+                        <div class="bg-gray-100 p-3 rounded-md">
+                            <p class="font-bold mb-2">Detection Metrics:</p>
+                            ${metricsHtml}
+                        </div>
+                    </div>
+                </div>
+            `}).join('');
+
+            modal.classList.remove('opacity-0', 'invisible');
+            modal.classList.add('opacity-100', 'visible');
+        }
+
+        function hideAnomalyDetails(event) {
+            const modal = document.getElementById('anomalyModal');
+            if (!event || event.currentTarget === event.target) {
+                modal.classList.remove('opacity-100', 'visible');
+                modal.classList.add('opacity-0', 'invisible');
+            }
+        }
+
+        const API_URL = '/anomalies';
+        const POLL_INTERVAL_MS = 2000;
+        let retryDelay = POLL_INTERVAL_MS;
+
+        async function fetchAnomalies() {
+            try {
+                const response = await fetch(API_URL);
+                if (!response.ok) throw new Error('API request failed');
+                
+                const newAnomalies = await response.json();
+                
+                // Filter anomalies by current mode if detection_mode is available
+                const filteredAnomalies = newAnomalies.filter(a => !a.detection_mode || a.detection_mode === currentMode);
+                if (filteredAnomalies.length !== allAnomalies.length) {
+                    allAnomalies = filteredAnomalies;
+                    populateFilters(allAnomalies);
+                    applyFilters();
+                }
+                
+                retryDelay = POLL_INTERVAL_MS;
+
+            } catch (error) {
+                statusMessage.innerText = '● CONNECTION ERROR';
+                statusMessage.className = 'text-xl text-red-300 mt-2';
+                retryDelay = Math.min(retryDelay * 2, 32000);
+            } finally {
+                setTimeout(fetchAnomalies, retryDelay);
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            createCharts();
+            fetchCurrentMode(); // Fetch current mode on load
+            
+            riskFilter.addEventListener('change', applyFilters);
+            anomalyTypeFilter.addEventListener('change', applyFilters);
+            merchantFilter.addEventListener('change', applyFilters);
+            countryFilter.addEventListener('change', applyFilters);
+            
+            fetchAnomalies();
+        });
+    </script>
+</body>
+</html>
